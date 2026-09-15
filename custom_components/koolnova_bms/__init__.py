@@ -10,6 +10,10 @@ from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 
 from .koolnova.device import Koolnova
+from .koolnova.const import (
+    RTU_TRANSPORT_TCP_BRIDGE,
+    rtu_tcp_bridge_url,
+)
 
 from .const import (
     CONF_UPDATE_INTERVAL,
@@ -64,6 +68,16 @@ def _build_device_from_entry(entry: ConfigEntry) -> Koolnova:
     mode: str = config['Mode']
 
     if mode == 'Modbus RTU':
+        if config.get('Transport') == RTU_TRANSPORT_TCP_BRIDGE:
+            # Serial settings are configured on the bridge itself
+            return Koolnova(mode=mode,
+                            name=name,
+                            timeout=timeout,
+                            debug=debug,
+                            port=rtu_tcp_bridge_url(config['Host'],
+                                                    config['Port']),
+                            addr=config['Address'],
+                            table_version=table_version)
         return Koolnova(mode=mode,
                         name=name,
                         timeout=timeout,

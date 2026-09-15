@@ -21,6 +21,7 @@ from homeassistant.const import (
 from .const import (
     DOMAIN
 )
+from .koolnova.const import RTU_TRANSPORT_TCP_BRIDGE
 
 from .coordinator import KoolnovaCoordinator
 
@@ -41,12 +42,15 @@ async def async_setup_entry(hass: HomeAssistant,
     runtime_data = hass.data[DOMAIN][entry.entry_id]
     device = runtime_data["device"]
     coordinator = runtime_data["coordinator"]
-    if entry.data.get("Mode") == "Modbus RTU":
-        entities.append(DiagnosticsSensor(device, "Device", entry.data))
-        entities.append(DiagnosticsSensor(device, "Address", entry.data))
-        entities.append(DiagModbusSensor(device, entry.data))
-    elif entry.data.get("Mode") == "Modbus TCP":
-        entities.append(DiagModbusSensor(device, entry.data))
+    # Saved options (device path, bridge host or port) override setup values
+    config = {**entry.data, **entry.options}
+    if config.get("Mode") == "Modbus RTU":
+        if config.get("Transport") != RTU_TRANSPORT_TCP_BRIDGE:
+            entities.append(DiagnosticsSensor(device, "Device", config))
+        entities.append(DiagnosticsSensor(device, "Address", config))
+        entities.append(DiagModbusSensor(device, config))
+    elif config.get("Mode") == "Modbus TCP":
+        entities.append(DiagModbusSensor(device, config))
     else:
         _LOGGER.error("Mode unknown")
 
@@ -247,10 +251,15 @@ class DiagModbusSensor(SensorEntity):
         self._attr_unique_id = f"{DOMAIN}-{self._device.name}-Modbus-RTU-sensor"
         if entry_infos.get("Mode") == 'Modbus RTU':
             self._attr_name = f"{self._device.name} {self._device.name} Modbus RTU"
-            self._attr_native_value = "{} {}{}{}".format(entry_infos.get("Baudrate"),
-                                                        entry_infos.get("Sizebyte"),
-                                                        entry_infos.get("Parity")[0],
-                                                        entry_infos.get("Stopbits"))
+            if entry_infos.get("Transport") == RTU_TRANSPORT_TCP_BRIDGE:
+                # Serial settings are configured on the bridge itself
+                self._attr_native_value = "{}:{}".format(entry_infos.get("Host"),
+                                                            entry_infos.get("Port"))
+            else:
+                self._attr_native_value = "{} {}{}{}".format(entry_infos.get("Baudrate"),
+                                                            entry_infos.get("Sizebyte"),
+                                                            entry_infos.get("Parity")[0],
+                                                            entry_infos.get("Stopbits"))
         elif entry_infos.get("Mode") == 'Modbus TCP':
             self._attr_name = f"{self._device.name} {self._device.name} Modbus TCP"
             self._attr_native_value = "{}:{}".format(entry_infos.get("Address"),

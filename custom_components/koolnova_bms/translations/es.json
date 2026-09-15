@@ -26,6 +26,26 @@
                     "Debug": "Depuración"
                 }
             },
+            "rtu_transport": {
+                "title": "Conexión Modbus RTU",
+                "description": "Elige cómo accede Home Assistant al bus RS485 de Koolnova: un puerto serie local (adaptador USB RS485) o un puente RS485-TCP transparente, que reenvía las tramas Modbus RTU tal cual.",
+                "data": {
+                    "Transport": "Tipo de conexión"
+                }
+            },
+            "rtu_tcp_bridge": {
+                "title": "Modbus RTU mediante un puente TCP transparente",
+                "description": "Para puentes que reenvían por TCP los bytes RS485 sin modificarlos (por ejemplo, ESPHome stream_server). Los parámetros serie (9600 8E1 por defecto) se configuran en el propio puente. Para una pasarela Modbus TCP, elige Modbus TCP.",
+                "data": {
+                    "Name": "Nombre del dispositivo",
+                    "Host": "Dirección IP o nombre de host del puente",
+                    "Port": "Puerto TCP del puente",
+                    "Address": "Dirección Modbus del dispositivo",
+                    "Timeout": "Tiempo de espera",
+                    "Update_interval": "Intervalo de actualización en segundos",
+                    "Debug": "Depuración"
+                }
+            },
             "tcp": {
                 "title": "Configuración del cliente Modbus TCP",
                 "description": "Información de conexión del sistema Koolnova",
@@ -63,7 +83,8 @@
             "cannot_connect": "No se puede conectar con el sistema Koolnova",
             "area_not_registered": "Esta zona no está registrada en el sistema Koolnova",
             "area_already_configured": "Esta zona ya está configurada",
-            "zone_id_error": "El identificador de zona debe ser un número entre 1 y 16"
+            "zone_id_error": "El identificador de zona debe ser un número entre 1 y 16",
+            "invalid_host": "Introduce solo la dirección IP o el nombre de host del puente, sin protocolo ni puerto"
         },
         "abort": {
             "already_configured": "Este controlador Koolnova ya está configurado"
@@ -76,12 +97,15 @@
                 "description": "Modifica el intervalo de sondeo y los parámetros de conexión Modbus RTU cuando estén disponibles.",
                 "data": {
                     "Device": "Dispositivo de comunicación RS485 Modbus",
+                    "Host": "Dirección IP o nombre de host del puente",
+                    "Port": "Puerto TCP del puente",
                     "Update_interval": "Intervalo de actualización en segundos"
                 }
             }
         },
         "error": {
-            "cannot_connect": "No se puede conectar con el sistema Koolnova"
+            "cannot_connect": "No se puede conectar con el sistema Koolnova",
+            "invalid_host": "Introduce solo la dirección IP o el nombre de host del puente, sin protocolo ni puerto"
         }
     }
 }
