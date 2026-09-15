@@ -23,7 +23,27 @@
                     "Stopbits": "Nombre de bits de stop",
                     "Timeout": "Délai d'attente",
                     "Update_interval": "Intervalle de mise à jour en secondes",
-                    "Debug": "Deboggage"
+                    "Debug": "Débogage"
+                }
+            },
+            "rtu_transport": {
+                "title": "Liaison Modbus RTU",
+                "description": "Choisir comment Home Assistant accède au bus RS485 Koolnova : un port série local (dongle USB RS485) ou une passerelle RS485-TCP transparente, qui transmet les trames Modbus RTU telles quelles.",
+                "data": {
+                    "Transport": "Type de liaison"
+                }
+            },
+            "rtu_tcp_bridge": {
+                "title": "Modbus RTU via une passerelle TCP transparente",
+                "description": "Pour les passerelles qui transmettent sur TCP les octets RS485 sans les modifier (par exemple ESPHome stream_server). Les paramètres série (9600 8E1 par défaut) se configurent sur la passerelle elle-même. Pour une passerelle Modbus TCP, choisir plutôt Modbus TCP.",
+                "data": {
+                    "Name": "Nom de l'appareil",
+                    "Host": "Adresse IP ou nom d'hôte de la passerelle",
+                    "Port": "Port TCP de la passerelle",
+                    "Address": "Adresse Modbus du périphérique",
+                    "Timeout": "Délai d'attente",
+                    "Update_interval": "Intervalle de mise à jour en secondes",
+                    "Debug": "Débogage"
                 }
             },
             "tcp": {
@@ -39,7 +59,7 @@
                     "Reconnect_delay_max": "Temps maximum de reconnexion",
                     "Timeout": "Délai d'attente",
                     "Update_interval": "Intervalle de mise à jour en secondes",
-                    "Debug": "Deboggage"
+                    "Debug": "Débogage"
                 }
             },
             "table_version": {
@@ -63,7 +83,8 @@
             "cannot_connect": "Impossible de se connecter au système Koolnova",
             "area_not_registered": "Cette zone n'est pas enregistrée sur le système Koolnova",
             "area_already_configured": "Cette zone est déjà configurée",
-            "zone_id_error": "L'identifiant de zone doit être un nombre entre 1 et 16"
+            "zone_id_error": "L'identifiant de zone doit être un nombre entre 1 et 16",
+            "invalid_host": "Saisir uniquement l'adresse IP ou le nom d'hôte de la passerelle, sans protocole ni port"
         },
         "abort": {
             "already_configured": "Ce contrôleur Koolnova est déjà configuré"
@@ -76,12 +97,15 @@
                 "description": "Modifier l'intervalle de polling et les paramètres de connexion Modbus RTU lorsque disponibles.",
                 "data": {
                     "Device": "Appareil de communication RS485 Modbus",
+                    "Host": "Adresse IP ou nom d'hôte de la passerelle",
+                    "Port": "Port TCP de la passerelle",
                     "Update_interval": "Intervalle de mise à jour en secondes"
                 }
             }
         },
         "error": {
-            "cannot_connect": "Impossible de se connecter au système Koolnova"
+            "cannot_connect": "Impossible de se connecter au système Koolnova",
+            "invalid_host": "Saisir uniquement l'adresse IP ou le nom d'hôte de la passerelle, sans protocole ni port"
         }
     }
 }

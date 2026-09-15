@@ -4,6 +4,10 @@
 from enum import Enum
 
 DEFAULT_MODE = 'Modbus RTU'
+# Type de liaison en mode Modbus RTU : port série local ou passerelle TCP transparente
+RTU_TRANSPORT_SERIAL = 'serial'
+RTU_TRANSPORT_TCP_BRIDGE = 'tcp_bridge'
+DEFAULT_RTU_TRANSPORT = RTU_TRANSPORT_SERIAL
 DEFAULT_TCP_ADDR = '0.0.0.0'
 DEFAULT_TCP_PORT = 502
 DEFAULT_TCP_RETRIES = 3
@@ -284,3 +288,15 @@ def register_map_for_table_version(table_version:str | None) -> dict:
     if table_version == TABLE_VERSION_AUTO:
         table_version = TABLE_VERSION_DEFAULT
     return REGISTER_MAPS[table_version or TABLE_VERSION_DEFAULT]
+
+def rtu_tcp_bridge_url(host:str, port:int) -> str:
+    """Return the socket:// URL of a transparent RS485-to-TCP bridge.
+
+    Transparent TCP bridge entries store the host and TCP port separately,
+    while existing Modbus RTU entries may use a socket://host:port device.
+    Building the same URL lets both share the Modbus client and unique ID.
+    """
+    if ":" in host and not host.startswith("["):
+        # IPv6 literal
+        host = f"[{host}]"
+    return f"socket://{host}:{port}"

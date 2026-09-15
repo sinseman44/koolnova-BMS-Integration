@@ -3,7 +3,9 @@
 import logging as log
 
 import asyncio
+from urllib.parse import urlsplit
 
+from pymodbus import FramerType
 from pymodbus.client import AsyncModbusSerialClient as ModbusClient
 from pymodbus.client import AsyncModbusTcpClient as ModbusTcpClient
 from pymodbus.pdu import ExceptionResponse
@@ -78,12 +80,29 @@ class Operations:
             self._rtu_parity = kwargs.get('parity', const.DEFAULT_PARITY)
             self._rtu_bytesize = kwargs.get('bytesize', const.DEFAULT_BYTESIZE)
             self._rtu_stopbits = kwargs.get('stopbits', const.DEFAULT_STOPBITS)
-            self._client = ModbusClient(port=self._rtu_port,
-                                        baudrate=self._rtu_baudrate,
-                                        parity=self._rtu_parity,
-                                        stopbits=self._rtu_stopbits,
-                                        bytesize=self._rtu_bytesize,
-                                        timeout=self._timeout)
+            # Transparent RS485-to-TCP bridge (socket://host:port): send the raw
+            # RTU frames with pymodbus' asynchronous TCP transport instead of
+            # pyserial's socket:// handler, whose close() blocks the event loop.
+            if self._rtu_port.startswith("socket://"):
+                endpoint = urlsplit(self._rtu_port)
+                if not endpoint.hostname or endpoint.port is None:
+                    raise ValueError("Expected socket://host:port")
+
+                self._client = ModbusTcpClient(
+                    host=endpoint.hostname,
+                    port=endpoint.port,
+                    framer=FramerType.RTU,
+                    timeout=self._timeout,
+                )
+            else:
+                self._client = ModbusClient(
+                    port=self._rtu_port,
+                    baudrate=self._rtu_baudrate,
+                    parity=self._rtu_parity,
+                    stopbits=self._rtu_stopbits,
+                    bytesize=self._rtu_bytesize,
+                    timeout=self._timeout,
+                )
         elif self._mode == 'Modbus TCP':
             self._tcp_port = kwargs.get('port',const.DEFAULT_TCP_PORT)
             self._tcp_addr = kwargs.get('addr',const.DEFAULT_TCP_ADDR)

@@ -63,7 +63,7 @@ _Dans la terminologie IEEE 802.11 (Wi-Fi), une station (STA) est un appareil cap
 ## Prérequis
 
 * Une installation Home Assistant avec un port USB libre.
-* Un dongle USB RS485 (exemple : DSD Tech SH-U11) pour les systèmes filaires ou un appareil RS485/WIFI (exemple : Elfin EW11A ou Elfin EW11-0, [exemple de configuration](EW11-config.md)) pour les systèmes sans fil.
+* Un dongle USB RS485 (exemple : DSD Tech SH-U11) pour les systèmes filaires ou un appareil RS485/WIFI (exemple : Elfin EW11A ou Elfin EW11-0, [exemple de configuration](EW11-config.md)) pour les systèmes sans fil. Une passerelle RS485-TCP transparente (par exemple un appareil ESPHome avec `stream_server`) peut aussi être utilisée, voir [Installation Koolnova RTU via une passerelle TCP transparente](#installation-koolnova-rtu-via-une-passerelle-tcp-transparente).
 * Un système de climatisation Koolnova (identifiant : 100-CPNR00 ou 100-CPND00) avec des zones définies.
 * La communication Modbus activée sur le thermostat radio maître (INT 49).
 * Une version de système Koolnova sélectionnée pendant la configuration :
@@ -121,12 +121,15 @@ Exemple : ttyUSB0 est le nœud ajouté pour l'appareil. Le chemin absolu de ce n
 # Installation de Koolnova BMS
 
 La première page après l'installation du composant permet de choisir le type de communication Modbus.
-* Modbus TCP (pour les systèmes sans fil)
-* Modbus RTU (pour les systèmes filaires)
+* Modbus TCP (pour une passerelle Modbus TCP)
+* Modbus RTU (pour un dongle USB RS485 ou une passerelle RS485-TCP transparente)
 
 ![HA_choice](png/koolnova_config_mode.png)
 
 Selon le choix effectué, l'étape suivante est la configuration Modbus RTU ou la configuration Modbus TCP.<br />
+En Modbus RTU, une première page demande comment Home Assistant est relié au bus RS485 :
+* `Local serial port` : dongle USB RS485, voir [Installation Koolnova RTU](#installation-koolnova-rtu).
+* `Transparent TCP bridge` : passerelle RS485-TCP qui transmet les trames Modbus RTU brutes, voir [Installation Koolnova RTU via une passerelle TCP transparente](#installation-koolnova-rtu-via-une-passerelle-tcp-transparente).
 
 ## Installation Koolnova RTU
 
@@ -145,6 +148,25 @@ Après validation de la configuration série, le composant teste s'il peut commu
 
 > [!WARNING]  
 > Certains utilisateurs ont rencontré un problème avec l'adresse Modbus esclave. Saisissez l'adresse “1” au lieu de la valeur par défaut (49) et vérifiez si cette étape est validée.
+
+## Installation Koolnova RTU via une passerelle TCP transparente
+
+Les convertisseurs RS485 vers TCP (Wi-Fi ou Ethernet) peuvent fonctionner de deux façons, et chacune demande un mode différent :
+
+| Mode du convertisseur | Données transmises sur TCP | Mode à choisir |
+| --- | --- | --- |
+| Passerelle Modbus TCP (conversion Modbus TCP <=> Modbus RTU) | Trames Modbus TCP, converties en Modbus RTU par le convertisseur | `Modbus TCP` |
+| Passerelle transparente (liaison série vers TCP sans conversion) | Les trames Modbus RTU brutes du bus RS485, CRC compris | `Modbus RTU`, puis `Transparent TCP bridge` |
+
+L'[exemple de configuration de l'Elfin EW11](EW11-config.md) utilise la conversion du protocole Modbus : utilisez `Modbus TCP` avec cette configuration.<br />
+Pour une passerelle transparente (par exemple un appareil ESPHome avec `stream_server`), choisissez `Modbus RTU`, puis `Transparent TCP bridge`, et renseignez l'hôte de la passerelle (adresse IP ou nom d'hôte), son port TCP et l'adresse Modbus de l'unité de contrôle (49 par défaut).<br />
+Les paramètres série ne sont pas demandés : configurez-les sur la passerelle elle-même (valeurs Koolnova par défaut : 9600 bauds, 8 bits de données, parité paire, 1 bit de stop).<br />
+
+> [!NOTE]
+> Les configurations Modbus RTU existantes qui utilisent un appareil `socket://host:port` continuent de fonctionner sans modification.
+
+> [!WARNING]
+> Seul Home Assistant doit communiquer avec la passerelle. Un autre client Modbus connecté en même temps (par exemple un outil de test) peut perturber les échanges.
 
 ## Installation Koolnova TCP
 
@@ -181,7 +203,7 @@ La configuration des zones se termine lorsqu'aucune nouvelle zone n'est ajoutée
 
 # Fonctionnalités
 
-- Interrogation locale via Modbus RTU ou Modbus TCP.
+- Interrogation locale via Modbus RTU (port série ou passerelle TCP transparente) ou Modbus TCP.
 - Configuration depuis l'interface Home Assistant.
 - Prise en charge de plusieurs contrôleurs lorsque chaque contrôleur possède un nom d'appareil et une connexion Modbus uniques.
 - Sélection de version Koolnova 1.0 ou Koolnova 2.0, avec détection automatique.
@@ -212,7 +234,7 @@ Le système Koolnova utilise un mode chauffage/refroidissement global au contrô
 ![koolnova_diags](png/koolnova_diags.png)
 
 Les attributs suivants sont disponibles via les entités de diagnostic de la plateforme `sensor` :
-- Informations Modbus série (appareil, adresse, port, ...)
+- Informations Modbus série (appareil, adresse, port, ...). Pour les configurations créées avec l'option `Transparent TCP bridge`, l'hôte et le port de la passerelle sont affichés à la place de l'appareil et des paramètres série.
 - Température de consigne et débit pour chaque moteur (maximum 4) :
   - Température de consigne : Min : 15°C -> Max : 35°C
   - Débit : valeur entière entre 0 (moteur arrêté) et 15 (débit maximum)

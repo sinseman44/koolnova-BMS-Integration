@@ -26,6 +26,26 @@
                     "Debug": "Debug"
                 }
             },
+            "rtu_transport": {
+                "title": "Modbus RTU connection",
+                "description": "Choose how Home Assistant reaches the Koolnova RS485 bus: a local serial port (RS485 USB dongle) or a transparent RS485-to-TCP bridge that forwards the raw Modbus RTU frames.",
+                "data": {
+                    "Transport": "Connection"
+                }
+            },
+            "rtu_tcp_bridge": {
+                "title": "Modbus RTU over a transparent TCP bridge",
+                "description": "For bridges that forward the raw RS485 bytes over TCP (for example ESPHome stream_server). Serial settings (9600 8E1 by default) are configured on the bridge itself. For a Modbus TCP gateway, choose Modbus TCP instead.",
+                "data": {
+                    "Name": "Name",
+                    "Host": "Bridge host",
+                    "Port": "Bridge TCP port",
+                    "Address": "Modbus Address",
+                    "Timeout": "Timeout",
+                    "Update_interval": "Update interval in seconds",
+                    "Debug": "Debug"
+                }
+            },
             "tcp": {
                 "title": "Configuration Client Modbus TCP",
                 "description": "Informations de connexion sur le système Koolnova",
@@ -63,7 +83,8 @@
             "cannot_connect": "Cannot connected to Koolnova system",
             "area_not_registered": "This Area is not registered to the Koolnova system",
             "area_already_configured": "This Area is already configured",
-            "zone_id_error": "Area Id must an integer between 1 and 16"
+            "zone_id_error": "Area Id must an integer between 1 and 16",
+            "invalid_host": "Enter only the IP address or host name of the bridge, without protocol or port"
         },
         "abort": {
             "already_configured": "This Koolnova controller is already configured"
@@ -76,12 +97,15 @@
                 "description": "Update the polling interval and Modbus RTU connection settings when available.",
                 "data": {
                     "Device": "Device",
+                    "Host": "Bridge host",
+                    "Port": "Bridge TCP port",
                     "Update_interval": "Update interval in seconds"
                 }
             }
         },
         "error": {
-            "cannot_connect": "Cannot connected to Koolnova system"
+            "cannot_connect": "Cannot connected to Koolnova system",
+            "invalid_host": "Enter only the IP address or host name of the bridge, without protocol or port"
         }
     }
 }

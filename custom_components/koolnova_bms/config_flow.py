@@ -1,5 +1,6 @@
 """ Le Config Flow """
 
+import ipaddress
 import logging
 import voluptuous as vol
 
@@ -29,11 +30,15 @@ from .koolnova.const import (
     DEFAULT_PARITY,
     DEFAULT_STOPBITS,
     DEFAULT_BYTESIZE,
+    DEFAULT_RTU_TRANSPORT,
     NB_ZONE_MAX,
+    RTU_TRANSPORT_SERIAL,
+    RTU_TRANSPORT_TCP_BRIDGE,
     TABLE_VERSION_AUTO,
     TABLE_VERSION_V1,
     TABLE_VERSION_V2,
     normalize_table_version,
+    rtu_tcp_bridge_url,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,12 +50,38 @@ TABLE_VERSION_LABELS = {
 }
 TABLE_VERSION_OPTIONS = list(TABLE_VERSION_LABELS.values())
 
+RTU_TRANSPORT_LABELS = {
+    RTU_TRANSPORT_SERIAL: "Local serial port",
+    RTU_TRANSPORT_TCP_BRIDGE: "Transparent TCP bridge",
+}
+
+def _is_valid_bridge_host(host: str) -> bool:
+    """Accept an IP address or a host name, without scheme, port or path."""
+    if not host or "/" in host or any(char.isspace() for char in host):
+        return False
+    if ":" in host:
+        # Only IPv6 addresses contain colons
+        try:
+            return ipaddress.ip_address(host.strip("[]")).version == 6
+        except ValueError:
+            return False
+    return True
+
 def _create_conn_from_config(config: dict) -> Operations:
     """Create a temporary Modbus client from config flow data/options."""
     table_version = normalize_table_version(
         config.get("Table_version")
     )
     if config["Mode"] == "Modbus RTU":
+        if config.get("Transport") == RTU_TRANSPORT_TCP_BRIDGE:
+            # Serial settings are configured on the bridge itself
+            return Operations(mode="Modbus RTU",
+                              timeout=config["Timeout"],
+                              debug=config["Debug"],
+                              port=rtu_tcp_bridge_url(config["Host"],
+                                                      config["Port"]),
+                              addr=config["Address"],
+                              table_version=table_version)
         return Operations(mode="Modbus RTU",
                           timeout=config["Timeout"],
                           debug=config["Debug"],
@@ -106,8 +137,14 @@ class KoolnovaConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _set_unique_id_and_abort_if_configured(self) -> None:
         """Set a stable unique id for this controller and abort duplicates."""
         if self._user_inputs["Mode"] == "Modbus RTU":
+            device = self._user_inputs.get("Device")
+            if self._user_inputs.get("Transport") == RTU_TRANSPORT_TCP_BRIDGE:
+                # Same unique id as a "socket://host:port" device, so a bridge
+                # already configured that way is reported as already configured
+                device = rtu_tcp_bridge_url(self._user_inputs["Host"],
+                                            self._user_inputs["Port"])
             unique_id = (
-                f"rtu:{self._user_inputs['Device']}:"
+                f"rtu:{device}:"
                 f"{self._user_inputs['Address']}"
             )
         else:
@@ -137,7 +174,7 @@ class KoolnovaConfigFlow(ConfigFlow, domain=DOMAIN):
             self._user_inputs.update(user_input)
             if user_input["Mode"] == "Modbus RTU":
                 # go to next step
-                return await self.async_step_rtu()
+                return await self.async_step_rtu_transport()
             elif user_input["Mode"] == "Modbus TCP":
                 # go to next step
                 return await self.async_step_tcp()
@@ -208,6 +245,29 @@ class KoolnovaConfigFlow(ConfigFlow, domain=DOMAIN):
                                     data_schema=tcp_form,
                                     errors=errors)
 
+    async def async_step_rtu_transport(self,
+                            user_input: dict | None = None) -> FlowResult:
+        """ Gestion de l'étape 'rtu_transport'.
+            Choix de la liaison Modbus RTU : port série local ou passerelle TCP transparente
+        """
+        rtu_transport_form = vol.Schema( #pylint: disable=invalid-name
+            {
+                vol.Required("Transport", default=DEFAULT_RTU_TRANSPORT): vol.In(RTU_TRANSPORT_LABELS)
+            }
+        )
+
+        if user_input:
+            self._user_inputs.update(user_input)
+            if user_input["Transport"] == RTU_TRANSPORT_TCP_BRIDGE:
+                # go to next step
+                return await self.async_step_rtu_tcp_bridge()
+            # go to next step
+            return await self.async_step_rtu()
+
+        # first call
+        return self.async_show_form(step_id="rtu_transport",
+                                    data_schema=rtu_transport_form)
+
     async def async_step_rtu(self, 
                             user_input: dict | None = None) -> FlowResult:
         """ Gestion de l'étape 'rtu'.
@@ -238,8 +298,8 @@ class KoolnovaConfigFlow(ConfigFlow, domain=DOMAIN):
             _LOGGER.debug("[config_flow|rtu] values received: {}".format(user_input))
             # Second call; On memorise les données dans le dictionnaire
             self._user_inputs.update(user_input)
-            self._conn = self._create_conn()
             try:
+                self._conn = self._create_conn()
                 await self._conn.async_connect()
                 if not self._conn.connected():
                     raise CannotConnectError(reason="Client Modbus RTU not connected")
@@ -263,10 +323,84 @@ class KoolnovaConfigFlow(ConfigFlow, domain=DOMAIN):
             except Exception as e:
                 self._disconnect_conn()
                 _LOGGER.exception("Config Flow generic error")
+                errors[CONF_BASE] = "cannot_connect"
 
         # first call or error
         return self.async_show_form(step_id="rtu", 
                                     data_schema=rtu_form,
+                                    errors=errors)
+
+    async def async_step_rtu_tcp_bridge(self,
+                            user_input: dict | None = None) -> FlowResult:
+        """ Gestion de l'étape 'rtu_tcp_bridge'.
+            Modbus RTU via une passerelle TCP transparente : les trames RTU sont
+            transmises telles quelles et les paramètres série sont configurés
+            sur la passerelle.
+            Cette méthode est appelée 2 fois:
+            1. 1ere fois sans user_input -> Affichage du formulaire de configuration
+            2. 2eme fois avec les données saisies par l'utilisateur dans user_input -> Sauvegarde des données saisies
+        """
+        errors = {}
+        rtu_tcp_bridge_form = vol.Schema( #pylint: disable=invalid-name
+            {
+                vol.Required("Name", default="koolnova"): vol.Coerce(str),
+                vol.Required("Host"): vol.Coerce(str),
+                vol.Required("Port"): vol.All(
+                    vol.Coerce(int),
+                    vol.Range(min=1, max=65535),
+                ),
+                vol.Required("Address", default=DEFAULT_ADDR): vol.Coerce(int),
+                vol.Required("Timeout", default=5): vol.Coerce(int),
+                vol.Required(CONF_UPDATE_INTERVAL, default=DEFAULT_UPDATE_INTERVAL): vol.All(
+                    vol.Coerce(int),
+                    vol.Range(min=5),
+                ),
+                vol.Optional("Debug", default=False): cv.boolean
+            }
+        )
+
+        if user_input:
+            _LOGGER.debug("[config_flow|rtu_tcp_bridge] values received: {}".format(user_input))
+            user_input["Host"] = user_input["Host"].strip()
+            self._user_inputs.update(user_input)
+            try:
+                if not _is_valid_bridge_host(user_input["Host"]):
+                    raise InvalidHostError(reason="Invalid bridge host")
+                # Check duplicates first: no second Modbus client on a bridge already in use
+                await self._set_unique_id_and_abort_if_configured()
+                self._conn = self._create_conn()
+                await self._conn.async_connect()
+                if not self._conn.connected():
+                    raise CannotConnectError(reason="Client Modbus RTU TCP bridge not connected")
+                ret = await self._conn.async_test_communication()
+                if not ret:
+                    self._disconnect_conn()
+                    raise CannotConnectError(reason="Communication error")
+                self._disconnect_conn()
+
+                # go to next step
+                return await self.async_step_table_version()
+            except InvalidHostError:
+                errors["Host"] = "invalid_host"
+            except CannotConnectError:
+                _LOGGER.exception("Cannot connect to koolnova system")
+                self._disconnect_conn()
+                errors[CONF_BASE] = "cannot_connect"
+            except AbortFlow:
+                self._disconnect_conn()
+                raise
+            except Exception:
+                self._disconnect_conn()
+                _LOGGER.exception("Config Flow generic error")
+                errors[CONF_BASE] = "cannot_connect"
+
+            # keep the values entered by the user
+            rtu_tcp_bridge_form = self.add_suggested_values_to_schema(rtu_tcp_bridge_form,
+                                                                      user_input)
+
+        # first call or error
+        return self.async_show_form(step_id="rtu_tcp_bridge",
+                                    data_schema=rtu_tcp_bridge_form,
                                     errors=errors)
 
     async def async_step_table_version(self,
@@ -427,6 +561,11 @@ class ZoneIdError(KnownError):
     """ Error with the Zone_Id """
     error_name = "zone_id_error"
 
+class InvalidHostError(KnownError):
+    """ Error to indicate that the bridge host is not an IP address or host name """
+    error_name = "invalid_host"
+    applies_to_field = "Host"
+
 class KoolnovaOptionsFlow(OptionsFlow):
     """Options flow to update runtime connection settings."""
 
@@ -473,16 +612,30 @@ class KoolnovaOptionsFlow(OptionsFlow):
             ),
         }
         if self._config_entry.data["Mode"] == "Modbus RTU":
-            options_fields = {
-                vol.Required("Device", default=config["Device"]): vol.Coerce(str),
-                **options_fields,
-            }
+            if self._config_entry.data.get("Transport") == RTU_TRANSPORT_TCP_BRIDGE:
+                options_fields = {
+                    vol.Required("Host", default=config["Host"]): vol.Coerce(str),
+                    vol.Required("Port", default=config["Port"]): vol.All(
+                        vol.Coerce(int),
+                        vol.Range(min=1, max=65535),
+                    ),
+                    **options_fields,
+                }
+            else:
+                options_fields = {
+                    vol.Required("Device", default=config["Device"]): vol.Coerce(str),
+                    **options_fields,
+                }
         options_form = vol.Schema(options_fields)
 
         if user_input:
+            if "Host" in user_input:
+                user_input["Host"] = user_input["Host"].strip()
             updated_config = {**config, **user_input}
             try:
                 if self._config_entry.data["Mode"] == "Modbus RTU":
+                    if "Host" in user_input and not _is_valid_bridge_host(user_input["Host"]):
+                        raise InvalidHostError(reason="Invalid bridge host")
                     self._disconnect_runtime_device()
                     self._conn = _create_conn_from_config(updated_config)
                     await self._conn.async_connect()
@@ -492,13 +645,21 @@ class KoolnovaOptionsFlow(OptionsFlow):
                     if not ret:
                         raise CannotConnectError(reason="Communication error")
                     self._disconnect_conn()
+                options = {
+                    **self._config_entry.options,
+                    **user_input,
+                }
+                if (self._config_entry.data["Mode"] == "Modbus RTU"
+                        and options == dict(self._config_entry.options)):
+                    # Unchanged options do not call the update listener: reload
+                    # here to reconnect the runtime device disconnected above
+                    await self._reload_runtime_device()
                 return self.async_create_entry(
                     title="",
-                    data={
-                        **self._config_entry.options,
-                        **user_input,
-                    },
+                    data=options,
                 )
+            except InvalidHostError:
+                errors["Host"] = "invalid_host"
             except CannotConnectError:
                 _LOGGER.exception("Cannot connect to koolnova system")
                 self._disconnect_conn()

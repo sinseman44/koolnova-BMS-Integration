@@ -63,7 +63,7 @@ _In IEEE 802.11 (Wi-Fi) terminology, a station (abbreviated as STA) is a device 
 ## Requirements
 
 * An installation of Home Assistant with free USB port.
-* A RS485 USB dongle (Example: DSD Tech SH-U11) for wired systems or a RS485/WIFI device (Example: Elfin EW11A or Elfin EW11-0, [example of configuration](EW11-config.md)) for wireless systems.
+* A RS485 USB dongle (Example: DSD Tech SH-U11) for wired systems or a RS485/WIFI device (Example: Elfin EW11A or Elfin EW11-0, [example of configuration](EW11-config.md)) for wireless systems. A transparent RS485-to-TCP bridge (for example an ESPHome device running `stream_server`) can also be used, see [Koolnova RTU over a transparent TCP bridge](#koolnova-rtu-over-a-transparent-tcp-bridge).
 * A Koolnova air conditioning system (identifier: 100-CPNR00 or 100-CPND00) with areas defined.
 * Enabling Modbus communication on the master radio thermostat (INT 49).
 * A Koolnova system version selected during setup:
@@ -121,12 +121,15 @@ Example : ttyUSB0 is the node added for the device. The absolute path of this no
 # Koolnova BMS Installation
 
 The first page after installing the component is the choice of Modbus communication.
-* Modbus TCP (for wireless system)
-* Modbus RTU (for wired system)
+* Modbus TCP (for a Modbus TCP gateway)
+* Modbus RTU (for an RS485 USB dongle or a transparent RS485-to-TCP bridge)
 
 ![HA_choice](png/koolnova_config_mode.png)
 
 Depending on the choice made, the next step is the Modbus RTU configuration or the Modbus TCP configuration.<br />
+With Modbus RTU, a first page asks how Home Assistant is connected to the RS485 bus:
+* `Local serial port`: RS485 USB dongle, see [Koolnova RTU Installation](#koolnova-rtu-installation).
+* `Transparent TCP bridge`: RS485-to-TCP bridge forwarding the raw Modbus RTU frames, see [Koolnova RTU over a transparent TCP bridge](#koolnova-rtu-over-a-transparent-tcp-bridge).
 
 ## Koolnova RTU Installation
 
@@ -145,6 +148,25 @@ After validation of the serial configuation, the component will test if it can c
 
 > [!WARNING]  
 > some users encountered a problem with the slave Modbus address. Enter address “1” instead of the default (49) and check if this validate this step.
+
+## Koolnova RTU over a transparent TCP bridge
+
+RS485 to TCP (Wi-Fi or Ethernet) converters can work in two ways, and each one needs a different mode:
+
+| Converter mode | Data sent over TCP | Mode to choose |
+| --- | --- | --- |
+| Modbus TCP gateway (Modbus TCP <=> Modbus RTU conversion) | Modbus TCP frames, converted to Modbus RTU by the converter | `Modbus TCP` |
+| Transparent bridge (serial to TCP pass-through) | The raw Modbus RTU frames of the RS485 bus, CRC included | `Modbus RTU`, then `Transparent TCP bridge` |
+
+The [Elfin EW11 example configuration](EW11-config.md) uses the Modbus protocol conversion: use `Modbus TCP` with it.<br />
+For a transparent bridge (for example an ESPHome device running `stream_server`), choose `Modbus RTU`, then `Transparent TCP bridge`, and fill in the bridge host (IP address or host name), its TCP port and the Modbus address of the control unit (default 49).<br />
+The integration does not ask for the serial settings: configure them on the bridge itself (Koolnova defaults: 9600 baud, 8 data bits, even parity, 1 stop bit).<br />
+
+> [!NOTE]
+> Existing Modbus RTU configurations using a `socket://host:port` device keep working without any change.
+
+> [!WARNING]
+> Only Home Assistant should communicate with the bridge. Another Modbus client connected at the same time (for example a test tool) can corrupt the exchanges.
 
 ## Koolnova TCP Installation
 
@@ -181,7 +203,7 @@ The area configuration ends with no new area.<br />
 
 # Features
 
-- Local polling over Modbus RTU or Modbus TCP.
+- Local polling over Modbus RTU (serial port or transparent TCP bridge) or Modbus TCP.
 - Config flow setup from the Home Assistant UI.
 - Multiple controller support when each controller has a unique device name and Modbus connection.
 - Koolnova 1.0 and Koolnova 2.0 version selection, with automatic detection.
@@ -212,7 +234,7 @@ The Koolnova system uses a controller-wide heating/cooling mode. Area `climate` 
 ![koolnova_diags](png/koolnova_diags.png)
 
 The following attributes are available for diagnostic `sensor` platform entities:
-- Modbus serial (Device, Address, port, ...)
+- Modbus serial (Device, Address, port, ...). For entries created with the `Transparent TCP bridge` option, the bridge host and port are shown instead of the serial device and settings.
 - Target temperature (celcius) and throughput for each engine (maximum 4):
   - Target temperature: Min: 15°C -> Max: 35°C
   - Troughput: int value between 0 (engine stopped) to 15 (maximum troughput)
