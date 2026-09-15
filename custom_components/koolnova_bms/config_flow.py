@@ -645,12 +645,18 @@ class KoolnovaOptionsFlow(OptionsFlow):
                     if not ret:
                         raise CannotConnectError(reason="Communication error")
                     self._disconnect_conn()
+                options = {
+                    **self._config_entry.options,
+                    **user_input,
+                }
+                if (self._config_entry.data["Mode"] == "Modbus RTU"
+                        and options == dict(self._config_entry.options)):
+                    # Unchanged options do not call the update listener: reload
+                    # here to reconnect the runtime device disconnected above
+                    await self._reload_runtime_device()
                 return self.async_create_entry(
                     title="",
-                    data={
-                        **self._config_entry.options,
-                        **user_input,
-                    },
+                    data=options,
                 )
             except InvalidHostError:
                 errors["Host"] = "invalid_host"
