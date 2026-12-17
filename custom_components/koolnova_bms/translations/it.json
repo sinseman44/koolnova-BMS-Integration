@@ -76,7 +76,8 @@
                 "description": "Modifica l'intervallo di polling e le impostazioni di connessione Modbus RTU quando disponibili.",
                 "data": {
                     "Device": "Dispositivo di comunicazione RS485 Modbus",
-                    "Update_interval": "Intervallo di aggiornamento in secondi"
+                    "Update_interval": "Intervallo di aggiornamento in secondi",
+                    "Debug": "Debug"
                 }
             }
         },
