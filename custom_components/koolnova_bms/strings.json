@@ -76,7 +76,8 @@
                 "description": "Update the polling interval and Modbus RTU connection settings when available.",
                 "data": {
                     "Device": "Device",
-                    "Update_interval": "Update interval in seconds"
+                    "Update_interval": "Update interval in seconds",
+                    "Debug": "Debug"
                 }
             }
         },

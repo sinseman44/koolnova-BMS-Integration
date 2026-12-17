@@ -11,6 +11,8 @@ from homeassistant.components.climate import (
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
 )
+from homeassistant.helpers.event import async_call_later
+import time
 
 from homeassistant.components.climate.const import (
     HVACMode,
@@ -41,6 +43,13 @@ from .koolnova.const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# The Koolnova controller applies a written value a few seconds after the
+# Modbus write is acknowledged. Reading back immediately returns the old value,
+# which made the UI bounce back until the next poll. After a write we keep the
+# requested value (optimistic state) and confirm it with a delayed refresh.
+REFRESH_DELAY = 8  # seconds before reading back after a write
+PENDING_HOLD = 25  # max seconds to keep a value the controller has not confirmed yet
 
 async def async_setup_entry(hass: HomeAssistant,
                             entry: ConfigEntry,
@@ -90,7 +99,42 @@ class AreaClimateEntity(CoordinatorEntity, ClimateEntity):
         self._attr_current_temperature = self._area.real_temp
         self._attr_target_temperature = self._area.order_temp
         self._attr_fan_mode = FAN_TRANSLATION[int(self._area.fan_mode)]
+        self._pending: dict[str, tuple[object, float]] = {}
+        self._unsub_refresh = None
         self._sync_hvac_mode_attrs()
+
+    def _set_pending(self, field: str, value) -> None:
+        """Remember a written value until the controller confirms it."""
+        self._pending[field] = (value, time.monotonic() + PENDING_HOLD)
+
+    def _pending_value(self, field: str, polled):
+        """Return the value to expose for a field, given the polled value."""
+        if field not in self._pending:
+            return polled
+        value, deadline = self._pending[field]
+        if polled == value or time.monotonic() > deadline:
+            del self._pending[field]
+            return polled
+        return value
+
+    def _schedule_refresh(self) -> None:
+        """Publish the optimistic state now and read back after a short delay."""
+        self.async_write_ha_state()
+        if self._unsub_refresh:
+            self._unsub_refresh()
+
+        async def _refresh(_now) -> None:
+            self._unsub_refresh = None
+            await self.coordinator.async_request_refresh()
+
+        self._unsub_refresh = async_call_later(self.hass, REFRESH_DELAY, _refresh)
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Cancel a pending delayed refresh."""
+        if self._unsub_refresh:
+            self._unsub_refresh()
+            self._unsub_refresh = None
+        await super().async_will_remove_from_hass()
 
     @staticmethod
     def _global_mode_to_hvac_mode(global_mode: GlobalMode) -> HVACMode | None:
@@ -145,9 +189,12 @@ class AreaClimateEntity(CoordinatorEntity, ClimateEntity):
             ret = await self._device.async_set_area_target_temp(zone_id = self._area.id_zone, temp = target_temp)
             if not ret:
                 _LOGGER.error("Error sending target temperature for area id {}".format(self._area.id_zone))
+            else:
+                self._set_pending("order_temp", float(target_temp))
+                self._attr_target_temperature = float(target_temp)
         else:
             _LOGGER.warning("Target temperature not defined for climate id {}".format(self._area.id_zone))
-        await self.coordinator.async_request_refresh()
+        self._schedule_refresh()
 
     async def async_set_fan_mode(self,
                                     fan_mode:str,
@@ -161,8 +208,11 @@ class AreaClimateEntity(CoordinatorEntity, ClimateEntity):
         ret = await self._device.async_set_area_fan_mode(zone_id = self._area.id_zone,
                                                             mode = ZoneFanMode(opt))
         if not ret:
-            _LOGGER.exception("Error setting new fan value for area id {}".format(self._area.id_zone))
-        await self.coordinator.async_request_refresh()
+            _LOGGER.error("Error setting new fan value for area id {}".format(self._area.id_zone))
+        else:
+            self._set_pending("fan_mode", ZoneFanMode(opt))
+            self._attr_fan_mode = fan_mode
+        self._schedule_refresh()
 
     async def async_set_hvac_mode(self,
                                     hvac_mode:HVACMode,
@@ -170,10 +220,7 @@ class AreaClimateEntity(CoordinatorEntity, ClimateEntity):
         """Set the zone on/off state without changing the controller-wide HVAC mode."""
         _LOGGER.debug("[Climate {}] set new hvac mode: {}".format(self._area.id_zone, hvac_mode))
         if hvac_mode == HVACMode.OFF:
-            ret = await self._device.async_set_area_off(zone_id = self._area.id_zone)
-            if not ret:
-                _LOGGER.exception("Error setting off HVAC for area id {}".format(self._area.id_zone))
-            await self.coordinator.async_request_refresh()
+            await self._async_set_zone_state(ZoneState.STATE_OFF)
             return
 
         global_hvac_mode = self._current_global_hvac_mode()
@@ -183,26 +230,31 @@ class AreaClimateEntity(CoordinatorEntity, ClimateEntity):
                 "use the Global HVAC mode select entity"
             )
 
-        ret = await self._device.async_set_area_on(zone_id = self._area.id_zone)
+        await self._async_set_zone_state(ZoneState.STATE_ON)
+
+    async def _async_set_zone_state(self, state: ZoneState) -> None:
+        """Write the zone on/off state and expose it optimistically."""
+        if state == ZoneState.STATE_OFF:
+            ret = await self._device.async_set_area_off(zone_id = self._area.id_zone)
+        else:
+            ret = await self._device.async_set_area_on(zone_id = self._area.id_zone)
         if not ret:
-            _LOGGER.exception("Error setting on HVAC for area id {}".format(self._area.id_zone))
-        await self.coordinator.async_request_refresh()
-        
+            _LOGGER.error("Error setting HVAC state {} for area id {}".format(state, self._area.id_zone))
+        else:
+            self._set_pending("state", state)
+            self._area.state = state
+            self._sync_hvac_mode_attrs()
+        self._schedule_refresh()
+
     async def async_turn_off(self) -> None:
         """Turn the entity off."""
         _LOGGER.debug("[Climate {}] turn off".format(self._area.id_zone))
-        ret = await self._device.async_set_area_off(zone_id = self._area.id_zone)
-        if not ret:
-            _LOGGER.exception("Error setting off HVAC for area id {}".format(self._area.id_zone))
-        await self.coordinator.async_request_refresh()
+        await self._async_set_zone_state(ZoneState.STATE_OFF)
 
     async def async_turn_on(self) -> None:
         """Turn the entity on."""
         _LOGGER.debug("[Climate {}] turn on".format(self._area.id_zone))
-        ret = await self._device.async_set_area_on(zone_id = self._area.id_zone)
-        if not ret:
-            _LOGGER.exception("Error setting on HVAC for area id {}".format(self._area.id_zone))
-        await self.coordinator.async_request_refresh()
+        await self._async_set_zone_state(ZoneState.STATE_ON)
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -216,6 +268,10 @@ class AreaClimateEntity(CoordinatorEntity, ClimateEntity):
                                                                                                         _cur_area.state,
                                                                                                         _cur_area.clim_mode,
                                                                                                         _cur_area.fan_mode))
+                # Keep values written recently until the controller reports them.
+                _cur_area.state = self._pending_value("state", _cur_area.state)
+                _cur_area.order_temp = self._pending_value("order_temp", _cur_area.order_temp)
+                _cur_area.fan_mode = self._pending_value("fan_mode", _cur_area.fan_mode)
                 self._area = _cur_area
                 self._attr_current_temperature = _cur_area.real_temp
                 self._attr_target_temperature = _cur_area.order_temp

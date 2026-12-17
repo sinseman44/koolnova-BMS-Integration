@@ -471,6 +471,7 @@ class KoolnovaOptionsFlow(OptionsFlow):
                 vol.Coerce(int),
                 vol.Range(min=5),
             ),
+            vol.Optional("Debug", default=config.get("Debug", False)): cv.boolean,
         }
         if self._config_entry.data["Mode"] == "Modbus RTU":
             options_fields = {

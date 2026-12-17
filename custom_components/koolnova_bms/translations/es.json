@@ -76,7 +76,8 @@
                 "description": "Modifica el intervalo de sondeo y los parámetros de conexión Modbus RTU cuando estén disponibles.",
                 "data": {
                     "Device": "Dispositivo de comunicación RS485 Modbus",
-                    "Update_interval": "Intervalo de actualización en segundos"
+                    "Update_interval": "Intervalo de actualización en segundos",
+                    "Debug": "Depuración"
                 }
             }
         },
